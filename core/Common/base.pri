@@ -1,3 +1,36 @@
+# Copyright (C) Ascensio System SIA, 2009-2026
+#
+# This program is a free software product. You can redistribute it and/or
+# modify it under the terms of the GNU Affero General Public License (AGPL)
+# version 3 as published by the Free Software Foundation, together with the
+# additional terms provided in the LICENSE file.
+#
+# This program is distributed WITHOUT ANY WARRANTY; without even the implied
+# warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. For
+# details, see the GNU AGPL at: https://www.gnu.org/licenses/agpl-3.0.html
+#
+# You can contact Ascensio System SIA by email at info@onlyoffice.com
+# or by postal mail at 20A-6 Ernesta Birznieka-Upisha Street, Riga,
+# LV-1050, Latvia, European Union.
+#
+# The interactive user interfaces in modified versions of the Program
+# are required to display Appropriate Legal Notices in accordance with
+# Section 5 of the GNU AGPL version 3.
+#
+# No trademark rights are granted under this License.
+#
+# All non-code elements of the Product, including illustrations,
+# icon sets, and technical writing content, are licensed under the
+# Creative Commons Attribution-ShareAlike 4.0 International License:
+# https://creativecommons.org/licenses/by-sa/4.0/legalcode
+#
+# This license applies only to such non-code elements and does not
+# modify or replace the licensing terms applicable to the Program's
+# source code, which remains licensed under the GNU Affero General
+# Public License v3.
+#
+# SPDX-License-Identifier: AGPL-3.0-only
+
 VERSION = $$cat(version.txt)
 
 PRODUCT_VERSION = $$(PRODUCT_VERSION)
@@ -24,6 +57,15 @@ win32 {
 	CURRENT_YEAR = $$replace(CURRENT_YEAR, "\r", "")
 	CURRENT_YEAR = $$replace(CURRENT_YEAR, "\n", "")
 	CURRENT_YEAR = $$replace(CURRENT_YEAR, "\t", "")
+
+	# QMAKE_TARGET_COPYRIGHT below writes \251 (©) as an octal escape. rc.exe maps it through
+	# the code page, by default the build machine ANSI one (65001 gives U+FFFD). Pin it.
+	# Every .rc file built with base.pri is read as cp1252 now, so a hand-written .rc file
+	# with non-ASCII text (Cyrillic etc.) must be saved as UTF-8 and start with
+	#     #pragma code_page(65001)
+	# The pragma overrides /c. Keep PUBLISHER_NAME ASCII: qmake reads the environment in the
+	# ANSI code page, so other characters reach the generated .rc as '?'.
+	QMAKE_RC += /c1252
 }
 
 !win32 {
@@ -34,7 +76,7 @@ DEFINES += COPYRIGHT_YEAR=$${CURRENT_YEAR}
 #DEFINES += _LOGOUT_ALWAYS
 
 QMAKE_TARGET_COMPANY = $$PUBLISHER_NAME
-QMAKE_TARGET_COPYRIGHT = © $${PUBLISHER_NAME} $${CURRENT_YEAR}. All rights reserved.
+QMAKE_TARGET_COPYRIGHT = "\\251 $${PUBLISHER_NAME} $${CURRENT_YEAR}. All rights reserved."
 
 # CONFIGURATION
 CONFIG(debug, debug|release) {
@@ -495,37 +537,46 @@ enable_cpp_17 {
 }
 
 core_linux {
-core_static_link_libstd {
-	!core_linux_clang {
-		QMAKE_LFLAGS += -static-libstdc++ -static-libgcc
-	} else {
-		# TODO: add libc++abi?
+	core_release {
+		core_static_link_libstd {
+			!core_linux_clang {
+				QMAKE_LFLAGS += -static-libstdc++ -static-libgcc
+			} else {
+				# TODO: add libc++abi?
+			}
+			message(core_static_link_libstd)
+		}
 	}
-	message(core_static_link_libstd)
-}
-plugin {
-    QMAKE_CXXFLAGS += -fvisibility=hidden
-    QMAKE_CFLAGS += -fvisibility=hidden
-
-    TARGET_EXT = .so
-}
-}
-
-core_mac {
-plugin {
-    QMAKE_CXXFLAGS += -fvisibility=hidden
-    QMAKE_CFLAGS += -fvisibility=hidden
-}
+	plugin {
+		TARGET_EXT = .so
+	}
 }
 
 core_windows {
 plugin {
-    TARGET_EXT = .dll
+	TARGET_EXT = .dll
 }
 }
 
-core_disable_all_warnings {
-    CONFIG += warn_off
+!core_windows {
+	plugin:CONFIG += config_hidden_symbols
+	staticlib:CONFIG += config_hidden_symbols
+}
+
+config_hidden_symbols {
+	QMAKE_CXXFLAGS += -fvisibility=hidden -fvisibility-inlines-hidden
+	QMAKE_CFLAGS += -fvisibility=hidden -fvisibility-inlines-hidden
+
+	core_mac:CONFIG += clang_no_exclude_libs
+	core_ios:CONFIG += clang_no_exclude_libs
+
+	# CryptPad WASM: wasm-ld does not support --exclude-libs
+	# !clang_no_exclude_libs {
+	# 	plugin:QMAKE_LFLAGS += -Wl,--exclude-libs,ALL
+	# 	equals(TEMPLATE, app) {
+	# 		QMAKE_LFLAGS += -Wl,--exclude-libs,ALL
+	# 	}
+	# }
 }
 
 # BUILD_PATHS
@@ -538,61 +589,69 @@ RCC_DIR     = $$PWD_ROOT_DIR/core_build/$$CORE_BUILDS_PLATFORM_PREFIX/$$CORE_BUI
 UI_DIR      = $$PWD_ROOT_DIR/core_build/$$CORE_BUILDS_PLATFORM_PREFIX/$$CORE_BUILDS_CONFIGURATION_PREFIX/ui
 
 bundle_xcframeworks {
-    xcframework_platform_ios_simulator {
-        OBJECTS_DIR = $$OBJECTS_DIR/simulator
-        MOC_DIR     = $$MOC_DIR/simulator
-        RCC_DIR     = $$RCC_DIR/simulator
-        UI_DIR      = $$UI_DIR/simulator
-    }
+	xcframework_platform_ios_simulator {
+		OBJECTS_DIR = $$OBJECTS_DIR/simulator
+		MOC_DIR     = $$MOC_DIR/simulator
+		RCC_DIR     = $$RCC_DIR/simulator
+		UI_DIR      = $$UI_DIR/simulator
+	}
 }
 
 build_xp {
-    OBJECTS_DIR = $$OBJECTS_DIR/xp
-    MOC_DIR     = $$MOC_DIR/xp
-    RCC_DIR     = $$RCC_DIR/xp
-    UI_DIR      = $$UI_DIR/xp
+	OBJECTS_DIR = $$OBJECTS_DIR/xp
+	MOC_DIR     = $$MOC_DIR/xp
+	RCC_DIR     = $$RCC_DIR/xp
+	UI_DIR      = $$UI_DIR/xp
 }
+}
+
+core_windows {
+	build_xp {
+		DEFINES += WIN_XP_OR_VISTA
+	}
 }
 
 CORE_BUILDS_LIBRARIES_PATH = $$CORE_ROOT_DIR/build/lib/$$CORE_BUILDS_PLATFORM_PREFIX
 CORE_BUILDS_BINARY_PATH = $$CORE_ROOT_DIR/build/bin/$$CORE_BUILDS_PLATFORM_PREFIX
 
 !isEmpty(OO_BUILD_BRANDING) {
-    CORE_BUILDS_LIBRARIES_PATH = $$CORE_ROOT_DIR/build/$$OO_BUILD_BRANDING/lib/$$CORE_BUILDS_PLATFORM_PREFIX
-    CORE_BUILDS_BINARY_PATH = $$CORE_ROOT_DIR/build/$$OO_BUILD_BRANDING/bin/$$CORE_BUILDS_PLATFORM_PREFIX
+	CORE_BUILDS_LIBRARIES_PATH = $$CORE_ROOT_DIR/build/$$OO_BUILD_BRANDING/lib/$$CORE_BUILDS_PLATFORM_PREFIX
+	CORE_BUILDS_BINARY_PATH = $$CORE_ROOT_DIR/build/$$OO_BUILD_BRANDING/bin/$$CORE_BUILDS_PLATFORM_PREFIX
 
-    DEFINES += "BUILD_BRANDING_NAME=\"\\\"$$OO_BUILD_BRANDING\\\"\""
+	!equals(OO_BUILD_BRANDING, onlyoffice-opensource) {
+		DEFINES += "BUILD_BRANDING_NAME=\"\\\"$$OO_BUILD_BRANDING\\\"\""
+	}
 }
 
 core_debug {
-    CORE_BUILDS_LIBRARIES_PATH = $$CORE_BUILDS_LIBRARIES_PATH/debug
-    CORE_BUILDS_BINARY_PATH = $$CORE_BUILDS_BINARY_PATH/debug
+	CORE_BUILDS_LIBRARIES_PATH = $$CORE_BUILDS_LIBRARIES_PATH/debug
+	CORE_BUILDS_BINARY_PATH = $$CORE_BUILDS_BINARY_PATH/debug
 }
 
 !isEmpty(OO_DESTDIR_BUILD_OVERRIDE) {
-    CORE_BUILDS_LIBRARIES_PATH = $$OO_DESTDIR_BUILD_OVERRIDE
-    CORE_BUILDS_BINARY_PATH = $$OO_DESTDIR_BUILD_OVERRIDE
+	CORE_BUILDS_LIBRARIES_PATH = $$OO_DESTDIR_BUILD_OVERRIDE
+	CORE_BUILDS_BINARY_PATH = $$OO_DESTDIR_BUILD_OVERRIDE
 }
 
 core_ios {
-    xcframework_platform_ios_simulator {
-        CORE_BUILDS_LIBRARIES_PATH = $$CORE_BUILDS_LIBRARIES_PATH/simulator
-        CORE_BUILDS_BINARY_PATH = $$CORE_BUILDS_BINARY_PATH/simulator
-    }
+	xcframework_platform_ios_simulator {
+		CORE_BUILDS_LIBRARIES_PATH = $$CORE_BUILDS_LIBRARIES_PATH/simulator
+		CORE_BUILDS_BINARY_PATH = $$CORE_BUILDS_BINARY_PATH/simulator
+	}
 }
 
 plugin {
-    DESTDIR = $$CORE_BUILDS_LIBRARIES_PATH
+	DESTDIR = $$CORE_BUILDS_LIBRARIES_PATH
 }
 staticlib {
-    DESTDIR = $$CORE_BUILDS_LIBRARIES_PATH
+	DESTDIR = $$CORE_BUILDS_LIBRARIES_PATH
 }
 
 core_x2t {
 core_windows {
-    QMAKE_CXXFLAGS += /bigobj
+	QMAKE_CXXFLAGS += /bigobj
 } else {
-    QMAKE_CXXFLAGS += -Wall -Wno-ignored-qualifiers
+	QMAKE_CXXFLAGS += -Wall -Wno-ignored-qualifiers
 }
 
 DEFINES += CRYPTOPP_DISABLE_ASM

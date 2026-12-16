@@ -2,7 +2,7 @@ FROM ubuntu:22.04 AS base
 SHELL ["/bin/bash", "-c"]
  
 # Workaround for slow archive.ubuntu.com
-RUN sed -i 's|archive.ubuntu.com|ftp.halifax.rwth-aachen.de|g' /etc/apt/sources.list
+RUN sed -i 's|archive.ubuntu.com|mirrors.tuna.tsinghua.edu.cn|g; s|security.ubuntu.com|mirrors.tuna.tsinghua.edu.cn|g' /etc/apt/sources.list
 
 RUN --mount=target=/var/lib/apt/lists,type=cache,sharing=locked \
     --mount=target=/var/cache/apt,type=cache,sharing=locked \
@@ -30,6 +30,11 @@ WORKDIR /emsdk
 ARG emversion=4.0.11
 RUN git fetch -a \
  && git checkout $emversion
+# 复用预先下载好的 emsdk 组件缓存，避免从 storage.googleapis.com 下载卡住
+# EMSDK_KEEP_DOWNLOADS=1 让 emsdk 复用 downloads/ 中已有文件而不强制重新下载
+ENV EMSDK_KEEP_DOWNLOADS=1
+COPY .emsdk-cache/7033fec38817ec01909b044ea0193ddd5057255c-wasm-binaries.tar.xz /emsdk/downloads/
+COPY .emsdk-cache/node-v22.16.0-linux-x64.tar.xz /emsdk/downloads/
 RUN ./emsdk install $emversion
 RUN ./emsdk activate $emversion
 
@@ -41,7 +46,7 @@ COPY embuild.sh /bin/embuild.sh
 
 
 FROM base AS build-tools
-RUN git clone --depth=1 --branch v9.3.0.140 https://github.com/ONLYOFFICE/build_tools.git
+RUN git clone --depth=1 --branch v10.0.0.176 https://github.com/ONLYOFFICE/build_tools.git
 WORKDIR /build_tools
 RUN python configure.py
 
@@ -183,6 +188,10 @@ COPY core/UnicodeConverter /core/UnicodeConverter
 COPY core/OfficeUtils /core/OfficeUtils
 COPY core/OdfFile /core/OdfFile
 COPY --from=unicodeconverter /core/build/lib/linux_64/ /core/build/lib/linux_64/
+# v10: Common 需要 libxml2 源码（由 fetch.py 从 GitHub clone），v9 无需此步
+COPY --from=build-tools /build_tools /build_tools
+WORKDIR /core/Common/3dParty/libxml
+RUN python fetch.py
 WORKDIR /core
 RUN --mount=type=cache,sharing=locked,target=/emsdk/upstream/emscripten/cache/ \
     embuild.sh Common
@@ -577,6 +586,8 @@ COPY --from=boost /boost/libs/serialization/include/boost/serialization/throw_ex
 COPY --from=boost /usr/local/include/boost /boost/libs/functional/include/boost
 COPY --from=common /core/build/lib/linux_64/libkernel.a /core/build/lib/linux_64/
 COPY --from=unicodeconverter /core/build/lib/linux_64/libUnicodeConverter.a /core/build/lib/linux_64/
+# v10: IWork.pro includes libxml.pri, needs libxml2 sources fetched in common stage
+COPY --from=common /core/Common/3dParty/libxml/libxml2 /core/Common/3dParty/libxml/libxml2
 WORKDIR /core
 RUN --mount=type=cache,sharing=locked,target=/emsdk/upstream/emscripten/cache/ \
     embuild.sh Apple
@@ -660,7 +671,7 @@ COPY --from=log-symbols /out /
 
 
 
-FROM ghcr.io/euro-office/documentserver:v9.3.2 AS documentserver
+FROM ghcr.io/euro-office/documentserver:v10.0.0 AS documentserver
 # Outputs: /var/www/euro-office/documentserver/server/FileConverter/bin/x2t
 
 
